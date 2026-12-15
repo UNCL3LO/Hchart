@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HIS Programme Dashboard (demo)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#f4f7f6;--card:#fff;--ink:#17262e;--muted:#5d6f78;--line:#d9e2e0;--a:#0f766e;--b:#c2410c;--up:#0f766e;--down:#b91c1c}
+@media (prefers-color-scheme:dark){:root{--bg:#10191d;--card:#18252b;--ink:#e6eeee;--muted:#93a6ad;--line:#2b3b42;--a:#2dd4bf;--b:#fb923c;--up:#2dd4bf;--down:#f87171}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1000px;margin:0 auto;padding:24px 16px 40px}
+h1{font-size:1.5rem;margin:0 0 4px}
+.sub{color:var(--muted);margin:0 0 20px;font-size:.9rem}
+.filters{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:16px}
+label{display:flex;flex-direction:column;font-size:.85rem;color:var(--muted);gap:4px}
+select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 10px;min-width:180px}
+select:focus-visible,button:focus-visible{outline:2px solid var(--a);outline-offset:2px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px}
+.kpi,.panel{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+.kpi span{display:block;font-size:.85rem;color:var(--muted)}
+.kpi strong{font-size:1.6rem}
+.kpi small{margin-left:6px;font-size:.85rem}
+.up{color:var(--up)}.down{color:var(--down)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:760px){.grid{grid-template-columns:1fr}}
+h2{font-size:1rem;margin:0 0 2px}
+.hint{font-size:.8rem;color:var(--muted);margin:0 0 10px}
+.box{position:relative;height:280px}
+button{font:inherit;font-size:.85rem;color:var(--a);background:none;border:1px solid var(--line);border-radius:6px;padding:2px 10px;cursor:pointer;margin-left:8px}
+footer{margin-top:20px;font-size:.8rem;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Programme performance dashboard</h1>
+  <p class="sub">Demo data analytics feed</p>
+
+  <div class="filters">
+    <label>Programme
+      <select id="programme"></select>
+    </label>
+    <label>County
+      <select id="county"></select>
+    </label>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><span id="kpiLabel">Latest month</span><strong id="kLatest">-</strong><small id="kChange"></small></div>
+    <div class="kpi"><span>Total, Jan to Nov 2026</span><strong id="kTotal">-</strong></div>
+    <div class="kpi"><span id="kTopLabel">Top performer</span><strong id="kTop">-</strong></div>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <h2 id="trendTitle">Monthly trend</h2>
+      <p class="hint" id="trendHint"></p>
+      <div class="box"><canvas id="trend" role="img" aria-label="Monthly trend line chart"></canvas></div>
+    </div>
+    <div class="panel">
+      <h2 id="barTitle">By county</h2>
+      <p class="hint">Click a bar to drill down. <button id="reset" hidden>All counties</button></p>
+      <div class="box"><canvas id="bars" role="img" aria-label="Comparison bar chart"></canvas></div>
+    </div>
+  </div>
+
+  <footer>Built with Chart.js. </footer>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+// ---------- Synthetic data (replace load() with a DHIS2 analytics call) ----------
+const PROGRAMMES = {
+  HIV:    { name: "HIV",    indicator: "Clients active on ART",            base: 900 },
+  RMNCAH: { name: "RMNCAH", indicator: "ANC 4th visits completed",         base: 420 },
+  NCD:    { name: "NCDs",   indicator: "Adults screened for hypertension", base: 650 }
+};
+const COUNTIES = {
+  "Meru":    ["Meru Mission Hospital", "Timau Health Centre", "Mikinduri Dispensary"],
+  "Nairobi": ["Kayole Health Centre", "Eastlands Clinic", "Kibera South Dispensary"],
+  "Kisumu":  ["Lakeview Hospital", "Nyalenda Health Centre", "Kolwa Dispensary"]
+};
+const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov"];
+
+function rng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function load(){
+  const rand = rng(2026), rows = [];
+  for (const [p, cfg] of Object.entries(PROGRAMMES))
+    for (const [c, facs] of Object.entries(COUNTIES))
+      facs.forEach((f, fi) => {
+        const size = 0.5 + rand() * 1.0, growth = 0.01 + rand() * 0.03;
+        MONTHS.forEach((m, mi) => rows.push({
+          programme: p, county: c, facility: f, month: mi,
+          value: Math.round(cfg.base / 9 * size * (1 + growth * mi) * (0.9 + rand() * 0.2))
+        }));
+      });
+  return rows;
+}
+const DATA = load();
+
+// ---------- State ----------
+const state = { programme: "HIV", county: "All" };
+const $ = id => document.getElementById(id);
+const fmt = n => n.toLocaleString("en-KE");
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+let trendChart, barChart;
+
+function fillSelect(el, items, value){
+  el.innerHTML = items.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+  el.value = value;
+}
+fillSelect($("programme"), Object.entries(PROGRAMMES).map(([k, v]) => [k, v.name]), state.programme);
+fillSelect($("county"), [["All", "All counties"], ...Object.keys(COUNTIES).map(c => [c, c])], state.county);
+$("programme").onchange = e => { state.programme = e.target.value; render(); };
+$("county").onchange    = e => { state.county = e.target.value; render(); };
+$("reset").onclick      = () => { state.county = "All"; $("county").value = "All"; render(); };
+
+// ---------- Render ----------
+function render(){
+  const cfg = PROGRAMMES[state.programme];
+  const rows = DATA.filter(r => r.programme === state.programme && (state.county === "All" || r.county === state.county));
+
+  // Monthly totals
+  const monthly = MONTHS.map((_, i) => rows.filter(r => r.month === i).reduce((s, r) => s + r.value, 0));
+  const last = monthly[monthly.length - 1], prev = monthly[monthly.length - 2];
+  const change = ((last - prev) / prev) * 100;
+
+  // Grouping for the bar chart: counties, or facilities once a county is chosen
+  const byFacility = state.county !== "All";
+  const keyOf = r => byFacility ? r.facility : r.county;
+  const groups = {};
+  rows.filter(r => r.month === MONTHS.length - 1).forEach(r => groups[keyOf(r)] = (groups[keyOf(r)] || 0) + r.value);
+  const labels = Object.keys(groups).sort((a, b) => groups[b] - groups[a]);
+
+  // Text
+  $("kpiLabel").textContent = `${cfg.indicator}, Nov`;
+  $("kLatest").textContent = fmt(last);
+  $("kChange").textContent = `${change >= 0 ? "+" : ""}${change.toFixed(1)}% vs Oct`;
+  $("kChange").className = change >= 0 ? "up" : "down";
+  $("kTotal").textContent = fmt(monthly.reduce((a, b) => a + b, 0));
+  $("kTopLabel").textContent = byFacility ? "Top facility, Nov" : "Top county, Nov";
+  $("kTop").textContent = labels[0];
+  const scope = byFacility ? state.county : "all counties";
+  $("trendTitle").textContent = cfg.indicator;
+  $("trendHint").textContent = `Monthly total, ${scope}`;
+  $("barTitle").textContent = byFacility ? `Facilities in ${state.county}` : "By county, November";
+  $("reset").hidden = !byFacility;
+
+  // Charts
+  Chart.defaults.color = css("--muted");
+  Chart.defaults.borderColor = css("--line");
+  Chart.defaults.font.family = "system-ui, sans-serif";
+  trendChart && trendChart.destroy();
+  barChart && barChart.destroy();
+
+  trendChart = new Chart($("trend"), {
+    type: "line",
+    data: { labels: MONTHS, datasets: [{ data: monthly, borderColor: css("--a"), backgroundColor: css("--a"), tension: .3, pointRadius: 3 }] },
+    options: { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: false } } }
+  });
+
+  barChart = new Chart($("bars"), {
+    type: "bar",
+    data: { labels, datasets: [{ data: labels.map(l => groups[l]), backgroundColor: css("--b"), borderRadius: 4 }] },
+    options: {
+      maintainAspectRatio: false, indexAxis: "y",
+      plugins: { legend: { display: false } },
+      onHover: (e, els) => e.native.target.style.cursor = (!byFacility && els.length) ? "pointer" : "default",
+      onClick: (e, els) => {
+        if (byFacility || !els.length) return;
+        state.county = labels[els[0].index];
+        $("county").value = state.county;
+        render();
+      }
+    }
+  });
+}
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+render();
+</script>
+</body>
+</html>
